@@ -1723,12 +1723,17 @@ make[1]: Leaving directory '/home/user/project/docs'
 
         let out = apply_filter(filter, input);
 
-        assert!(out.starts_with("... ("), "the cut must be marked: {out}");
+        assert!(
+            out.lines()
+                .nth(10)
+                .is_some_and(|line| line.starts_with("... (")),
+            "the cut must be marked after the first 10 lines: {out}"
+        );
         assert!(out.contains("rtk-fail-compile.c:7:9: error: ‘count’ undeclared"));
         assert!(out.ends_with("make: *** [Makefile:23: _all] Error 2"));
         assert!(
-            !out.contains("l2tp_ip.ko.xz"),
-            "the head of the build is dropped"
+            out.contains("l2tp_ip.ko.xz") && !out.contains("sctp_diag.ko"),
+            "the head is kept and the middle is dropped"
         );
     }
 
@@ -1741,17 +1746,14 @@ make[1]: Leaving directory '/home/user/project/docs'
 
         let out = apply_filter(filter, input);
 
-        assert!(
-            out.starts_with("... (63 lines omitted)\n"),
-            "the last 50 lines are kept and the cut is marked: {out}"
-        );
+        assert_eq!(out.lines().nth(10), Some("... (63 lines omitted)"));
         assert_eq!(out.lines().count(), 51, "50 kept lines plus the marker");
         assert!(out.contains("FAILED test_fail.py::test_lookup - KeyError: 'missing'"));
         assert!(out.contains("FAILED test_fail.py::test_math - assert 45 == 46"));
         assert!(out.contains("2 failed, 80 passed"));
         assert!(
-            !out.contains("python3 -m pytest"),
-            "the head of the run is dropped"
+            out.starts_with("python3 -m pytest"),
+            "the recipe invocation is kept"
         );
     }
 
