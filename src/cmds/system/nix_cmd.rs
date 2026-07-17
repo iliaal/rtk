@@ -32,7 +32,7 @@ pub fn run(args: &[String], verbose: u8) -> Result<i32> {
         return runner::run_passthrough("nix", &os_args, verbose);
     }
 
-    let mut cmd = resolved_command("nix");
+    let mut cmd = resolved_command("nix")?;
     cmd.child_args(args);
 
     if verbose > 0 {

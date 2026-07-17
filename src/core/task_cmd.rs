@@ -154,7 +154,7 @@ fn run_for_output(command: &[String]) -> Result<(CorpusFile, i32)> {
     let (program, rest) = command
         .split_first()
         .context("`--` needs a command after it")?;
-    let mut cmd = resolved_command(program);
+    let mut cmd = resolved_command(program)?;
     cmd.child_args(rest);
     let output = cmd
         .output()

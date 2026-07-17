@@ -575,7 +575,7 @@ fn engine_capture<T: AsRef<str>>(
     patterns: &[String],
     paths: &[String],
 ) -> Result<CaptureResult> {
-    let mut cmd = engine_command(engine, extra_args, patterns, paths, false);
+    let mut cmd = engine_command(engine, extra_args, patterns, paths, false)?;
     exec_capture_stdin(&mut cmd).context("search failed")
 }
 
@@ -585,8 +585,8 @@ fn engine_command<T: AsRef<str>>(
     patterns: &[String],
     paths: &[String],
     line_buffered: bool,
-) -> Command {
-    let mut cmd = resolved_command(engine.bin());
+) -> Result<Command> {
+    let mut cmd = resolved_command(engine.bin())?;
     cmd.child_args(engine.parse_flags());
     for a in extra_args {
         cmd.child_arg(a.as_ref());
@@ -600,7 +600,7 @@ fn engine_command<T: AsRef<str>>(
     }
     cmd.child_arg("--");
     cmd.child_args(paths);
-    cmd
+    Ok(cmd)
 }
 
 fn format_match_line(line: &str, show_file: bool, show_line: bool) -> Option<String> {
@@ -688,7 +688,7 @@ fn run_streaming_search(
         shown: 0,
         cap_reported: false,
     };
-    let mut cmd = engine_command(engine, extra_args, patterns, paths, true);
+    let mut cmd = engine_command(engine, extra_args, patterns, paths, true)?;
     let result = stream::run_streaming(
         &mut cmd,
         StdinMode::Inherit,
@@ -719,7 +719,7 @@ fn passthrough<T: AsRef<str>>(
     stream_stdin: bool,
     fold_file_list: bool,
 ) -> Result<i32> {
-    let mut cmd = resolved_command(engine.bin());
+    let mut cmd = resolved_command(engine.bin())?;
     if stream_stdin
         && !std::io::stdout().is_terminal()
         && (engine != Engine::Grep || grep_supports_flags(&["--line-buffered"]))
@@ -858,7 +858,7 @@ pub fn run(
     }
 
     if asks_for_help {
-        let mut cmd = resolved_command(engine.bin());
+        let mut cmd = resolved_command(engine.bin())?;
         cmd.child_args(args);
         let result = exec_capture_unguarded(&mut cmd).context("search failed")?;
         print!("{}", result.stdout);
@@ -2413,7 +2413,8 @@ mod tests {
     fn test_rg_always_has_line_numbers() {
         // engine_capture always passes "-n" to the engine via parse_flags().
         // This test documents that -n is built-in, so the clap flag is safe to ignore.
-        let mut cmd = resolved_command("rg");
+        let mut cmd =
+            resolved_command("rg").expect("resolved_command: binary must resolve in tests");
         cmd.args(["-n", "--no-heading", "NONEXISTENT_PATTERN_12345", "."]);
         // If rg is available, it should accept -n without error (exit 1 = no match, not error)
         if let Ok(output) = cmd.output() {

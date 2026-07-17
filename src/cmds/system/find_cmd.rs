@@ -274,7 +274,7 @@ fn run_compress(
     }
     let max_results = max.unwrap_or(CAP_INVENTORY);
     let max_explicit = max.is_some();
-    let mut cmd = crate::core::utils::resolved_command("find");
+    let mut cmd = crate::core::utils::resolved_command("find")?;
     cmd.child_args(options).child_args(paths);
     if !expr.is_empty() {
         cmd.child_arg("(");
@@ -1530,7 +1530,7 @@ mod tests {
         // precedes PATH in the CreateProcess search order, picking up
         // find.exe whose exit codes differ from GNU find), which breaks the
         // like-for-like comparison this test relies on.
-        let mut baseline = crate::core::utils::resolved_command("find");
+        let mut baseline = crate::core::utils::resolved_command("find").expect("resolve find");
         let expected = baseline
             .args(argv)
             .output()

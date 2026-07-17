@@ -309,7 +309,7 @@ pub fn run(args: &[String], verbose: u8) -> Result<i32> {
         child_args,
     } = plan(args);
 
-    let mut cmd = resolved_command("ls");
+    let mut cmd = resolved_command("ls")?;
     cmd.env("LC_ALL", "C");
     cmd.child_args(&child_args);
 
@@ -339,7 +339,8 @@ pub fn run(args: &[String], verbose: u8) -> Result<i32> {
 }
 
 fn native_listing(args: &[String]) -> Option<(String, bool)> {
-    let output = resolved_command("ls")
+    let mut ls = resolved_command("ls").ok()?;
+    let output = ls
         .child_args(args)
         .stdin(Stdio::null())
         .stderr(Stdio::null())

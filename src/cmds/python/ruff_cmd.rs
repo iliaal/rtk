@@ -58,7 +58,7 @@ pub fn run(args: &[String], verbose: u8) -> Result<i32> {
     let route = route_ruff_args(args);
     let is_check = matches!(route, RuffRoute::Check { .. });
 
-    let mut cmd = resolved_command("ruff");
+    let mut cmd = resolved_command("ruff")?;
 
     // Both spellings: injecting a second --output-format makes ruff reject the call.
     let user_set_output_format = args

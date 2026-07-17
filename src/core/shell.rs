@@ -149,7 +149,7 @@ pub fn direct_command(args: &[String]) -> Result<Launch> {
         return Ok(Launch::Unrunnable(outcome));
     }
 
-    let mut command = resolved_command(program);
+    let mut command = resolved_command(program)?;
     // These arguments came off rtk's own command line, so they take the
     // encoding MSYS/Cygwin children expect on Windows (#3728).
     command.child_args(program_args);
@@ -170,7 +170,7 @@ pub fn shell_command(script: &str, shell: Option<&str>) -> Result<Launch> {
         return Ok(Launch::Unrunnable(classify_unrunnable(program)));
     }
 
-    let mut command = resolved_command(program);
+    let mut command = resolved_command(program)?;
     command.arg(command_flag(program)).child_arg(script);
     Ok(Launch::Ready(command))
 }

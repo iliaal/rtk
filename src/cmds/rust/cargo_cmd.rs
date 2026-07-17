@@ -373,7 +373,7 @@ fn run_cargo_filtered<F>(
 where
     F: Fn(&str) -> String,
 {
-    let mut cmd = resolved_command("cargo");
+    let mut cmd = resolved_command("cargo")?;
     cmd.args(args);
     let args_display = tracking::args_display(args);
 
@@ -401,7 +401,7 @@ fn run_cargo_filtered_with_exit<F>(
 where
     F: Fn(&str, i32) -> String,
 {
-    let mut cmd = resolved_command("cargo");
+    let mut cmd = resolved_command("cargo")?;
     cmd.args(args);
     let args_display = tracking::args_display(args);
 
@@ -424,7 +424,7 @@ fn run_cargo_streamed(
     verbose: u8,
     filter: Box<dyn StreamFilter>,
 ) -> Result<i32> {
-    let mut cmd = resolved_command("cargo");
+    let mut cmd = resolved_command("cargo")?;
     cmd.args(args);
     let args_display = tracking::args_display(args);
 

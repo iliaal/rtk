@@ -40,7 +40,7 @@ fn run_build(args: &[String], verbose: u8) -> Result<i32> {
         eprintln!("Running: ng {display}");
     }
     let timer = TimedExecution::start();
-    let mut cmd = resolved_command("ng");
+    let mut cmd = resolved_command("ng")?;
     cmd.child_args(args);
     // Angular warnings are stderr, even on success. The shared stdout-only runner's
     // stderr cap would hide budget diagnostics, so keep that stream in full here.
