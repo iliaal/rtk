@@ -692,6 +692,7 @@ impl std::error::Error for CommandNotFound {}
 pub fn resolved_command(name: &str) -> Result<Command> {
     #[allow(unused_mut)]
     let mut cmd = match resolve_binary(name) {
+        // nosemgrep: dynamic-command-execution -- `path` is which's resolution of a caller-supplied tool name; this is the sanctioned constructor the rule exists to funnel callers into
         Ok(path) => Command::new(path),
         Err(e) => {
             if cfg!(target_os = "windows") {
@@ -699,6 +700,7 @@ pub fn resolved_command(name: &str) -> Result<Command> {
                     "rtk: Failed to resolve '{}' via PATH, falling back to direct exec: {}",
                     name, e
                 );
+                // nosemgrep: dynamic-command-execution -- Windows-only fallback for .CMD/.BAT wrappers that evade which
                 Command::new(name)
             } else {
                 return Err(anyhow::Error::new(CommandNotFound {
