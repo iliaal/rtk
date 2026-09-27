@@ -381,10 +381,6 @@ fn run_diff(
         return Ok(0);
     }
 
-    // Default RTK behavior: stat first, then compacted diff. `--no-patch --stat` forces the
-    // header to be stat-only whatever the user asked for -- `git diff --stat -p` (or -U3, -W,
-    // ...) emits the patch too, and RTK then printed it again, compacted, for 2.4x the raw
-    // output. The flags go before the user's own `--`, where git still reads them as options.
     // The user's own command runs first, because only it can give git's verdict on what they
     // typed. The stat header below runs with the patch-shape flags stripped, so it answers a
     // *different* command: `git diff -Uabc nonexistent-ref` is `error: --unified expects a
@@ -411,12 +407,10 @@ fn run_diff(
         return Ok(diff_result.exit_code);
     }
 
-    // `--no-patch --stat` forces the header to be stat-only whatever the user asked for --
-    // `git diff --stat -p` (or -U3, -W, ...) emits the patch too, and RTK then printed it
-    // again, compacted, for 2.4x the raw output. The flags go before the user's own `--`,
-    // where git still reads them as options. A failure here costs the header, not the command.
+    // Patch-enabling flags are stripped below. Adding --no-patch also suppresses
+    // the stat header on Git 2.34, so --stat must stand alone.
     let mut cmd = git_cmd(global_args)?;
-    cmd.args(["diff", "--no-patch", "--stat"]);
+    cmd.args(["diff", "--stat"]);
     for arg in args_without_patch_shape(args, &tokens) {
         cmd.arg(arg);
     }
@@ -2560,7 +2554,7 @@ fn run_log(
     }
 
     if !result.success() {
-        eprintln!("{}", result.stderr);
+        eprint!("{}", result.stderr);
         return Ok(result.exit_code);
     }
 
