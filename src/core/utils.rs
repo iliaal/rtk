@@ -450,30 +450,39 @@ pub fn exec_runner(runner: Option<&str>, missing: MissingTool) -> &str {
 ///
 /// A tool already on PATH is run directly only when no runner was named.
 pub fn tool_exec(runner: Option<&str>, tool: &str, missing: MissingTool) -> Result<Command> {
+    tool_exec_with_resolver(runner, tool, missing, resolved_command)
+}
+
+fn tool_exec_with_resolver(
+    runner: Option<&str>,
+    tool: &str,
+    missing: MissingTool,
+    resolve: fn(&str) -> Result<Command>,
+) -> Result<Command> {
     // Only when nothing was named: `bunx tsc` must resolve the project's tsc,
     // not a global one that happens to be on PATH. Both bunx and npx prefer
     // node_modules/.bin before fetching, so naming one is a real choice.
     if runner.is_none() && tool_exists(tool) {
-        resolved_command(tool)
+        resolve(tool)
     } else {
         match exec_runner(runner, missing) {
             "pnpm" => {
-                let mut c = resolved_command("pnpm")?;
+                let mut c = resolve("pnpm")?;
                 c.arg("exec").arg("--").arg(tool);
                 Ok(c)
             }
             "yarn" => {
-                let mut c = resolved_command("yarn")?;
+                let mut c = resolve("yarn")?;
                 c.arg("exec").arg("--").arg(tool);
                 Ok(c)
             }
             "bun" | "bunx" => {
-                let mut c = resolved_command("bunx")?;
+                let mut c = resolve("bunx")?;
                 c.arg(tool);
                 Ok(c)
             }
             _ => {
-                let mut c = resolved_command("npx")?;
+                let mut c = resolve("npx")?;
                 if missing == MissingTool::Fail {
                     c.arg("--no-install");
                 }
@@ -1997,20 +2006,32 @@ mod tests {
         // Semantics are per caller: a tool the user named may be fetched, one
         // rtk chose may not. Changing either would change what runs, not what
         // is printed, which is not rtk's job.
-        let args: Vec<String> =
-            tool_exec(Some("npm"), "definitely-not-installed", MissingTool::Fetch)
-                .expect("npx must resolve in tests")
-                .get_args()
-                .map(|a| a.to_string_lossy().into_owned())
-                .collect();
+        let resolve = |program: &str| {
+            // nosemgrep: dynamic-command-execution -- captures runner argv for assertions; this command is never spawned
+            Ok(Command::new(program))
+        };
+        let args: Vec<String> = tool_exec_with_resolver(
+            Some("npm"),
+            "definitely-not-installed",
+            MissingTool::Fetch,
+            resolve,
+        )
+        .expect("build fetch command")
+        .get_args()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
         assert!(!args.contains(&"--no-install".to_string()), "{args:?}");
 
-        let args: Vec<String> =
-            tool_exec(Some("npm"), "definitely-not-installed", MissingTool::Fail)
-                .expect("npx must resolve in tests")
-                .get_args()
-                .map(|a| a.to_string_lossy().into_owned())
-                .collect();
+        let args: Vec<String> = tool_exec_with_resolver(
+            Some("npm"),
+            "definitely-not-installed",
+            MissingTool::Fail,
+            resolve,
+        )
+        .expect("build no-install command")
+        .get_args()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
         assert!(args.contains(&"--no-install".to_string()), "{args:?}");
     }
 
