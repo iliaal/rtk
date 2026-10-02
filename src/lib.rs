@@ -2454,8 +2454,8 @@ fn is_native_test_expression(command: &[String]) -> bool {
         Some("!") | Some("(") => is_native_test_expression(&command[1..]),
         Some(arg) if arg.starts_with('-') => true,
         Some(_) => command
-            .iter()
-            .any(|a| POSIX_TEST_BINARY_OPS.contains(&a.as_str())),
+            .get(1)
+            .is_some_and(|arg| POSIX_TEST_BINARY_OPS.contains(&arg.as_str())),
         None => false,
     }
 }

@@ -90,3 +90,16 @@ fn commands_still_reach_the_test_runner() {
 
     assert_eq!(exit_code(dir.path(), &["test", "echo", "hello"]), 0);
 }
+
+#[test]
+fn binary_comparisons_keep_their_verdicts_and_runner_arguments() {
+    let dir = fixture();
+    let cwd = dir.path();
+
+    assert_eq!(exit_code(cwd, &["test", "a b", "=", "a b"]), 0);
+    assert_eq!(exit_code(cwd, &["test", "a b", "=", "c d"]), 1);
+    assert_eq!(exit_code(cwd, &["test", "1", "-eq", "2"]), 1);
+    assert_eq!(exit_code(cwd, &["test", "!", "1", "-eq", "2"]), 0);
+    assert_eq!(exit_code(cwd, &["test", "(", "1", "-eq", "1", ")"]), 0);
+    assert_eq!(exit_code(cwd, &["test", "printf", "%s", "="]), 0);
+}
