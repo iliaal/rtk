@@ -9,6 +9,7 @@ use crate::cmds::php::{
     ecs_cmd, php_cmd, phpstan_cmd, phpt_cmd, phpunit_cmd, pint_cmd, test_output,
 };
 use crate::core::runner;
+use crate::core::shell::display_args;
 use crate::core::utils::resolved_command;
 use anyhow::{Result, bail};
 
@@ -45,7 +46,7 @@ pub fn run(tool: &str, cmd_args: &[String], verbose: u8) -> Result<i32> {
     runner::run_filtered(
         cmd,
         &tool_label,
-        &cmd_args.join(" "),
+        &display_args(cmd_args),
         filter,
         runner::RunOptions::stdout_only().tee(&tee_label),
     )

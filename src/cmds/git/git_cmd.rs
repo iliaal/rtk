@@ -5044,7 +5044,7 @@ fn run_grep(
         if !result.stderr.is_empty() {
             eprint!("{}", result.stderr.trim());
         }
-        let args_display = args.join(" ");
+        let args_display = display_args(args);
         timer.track_passthrough(
             &format!("git grep {}", args_display),
             &format!("rtk git grep {} (passthrough)", args_display),
@@ -5065,7 +5065,7 @@ fn run_grep(
         if !result.stderr.is_empty() {
             eprint!("{}", result.stderr.trim());
         }
-        let args_display = args.join(" ");
+        let args_display = display_args(args);
         timer.track_passthrough(
             &format!("git grep {}", args_display),
             &format!("rtk git grep {} (passthrough)", args_display),
@@ -5091,18 +5091,20 @@ fn run_grep(
     let raw_output = result.stdout.clone();
 
     if result.stdout.trim().is_empty() {
-        // Surface stderr for usage errors (bad regex, not-a-repo, ambiguous arg).
-        if result.exit_code != 0 && result.exit_code != 1 && !result.stderr.trim().is_empty() {
+        // Empty stdout is either a genuine no-match (exit 1) or a real error
+        // (exit >= 2: bad object, not-a-repo, ambiguous arg, transient odb read).
+        // git grep prints nothing on a no-match, so neither do we: a synthetic
+        // "0 matches" exceeds the raw command and, on an error exit, masks the
+        // failure as a false negative (cf. `rtk grep`, which surfaces exit >= 2).
+        if result.exit_code >= 2 && !result.stderr.trim().is_empty() {
             eprintln!("{}", result.stderr.trim());
         }
-        let msg = "0 matches".to_string();
-        println!("{}", msg);
-        let args_display = args.join(" ");
+        let args_display = display_args(args);
         timer.track(
             &format!("git grep {}", args_display),
             "rtk git grep",
             &raw_output,
-            &msg,
+            "",
         );
         return Ok(result.exit_code);
     }
@@ -5117,7 +5119,7 @@ fn run_grep(
         eprint!("{}", result.stderr.trim());
     }
 
-    let args_display = args.join(" ");
+    let args_display = display_args(args);
     timer.track(
         &format!("git grep {}", args_display),
         "rtk git grep",
