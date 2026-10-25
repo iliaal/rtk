@@ -105,6 +105,15 @@ mod unix {
         )
     }
 
+    fn claude_payload_in_mode(command: &str, mode: &str) -> String {
+        serde_json::json!({
+            "tool_name": "Bash",
+            "permission_mode": mode,
+            "tool_input": { "command": command },
+        })
+        .to_string()
+    }
+
     fn wrapped(output: &Output) -> bool {
         String::from_utf8_lossy(&output.stdout).contains("rtk run --shell fish")
     }
@@ -703,18 +712,30 @@ mode = "swap"
             let files: Vec<(&str, &str)> = settings
                 .map(|s| vec![(".claude/settings.json", s)])
                 .unwrap_or_default();
-            let output = claude_hook(FISH_BLOCK, &files);
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            let v: serde_json::Value =
-                serde_json::from_str(stdout.trim()).unwrap_or_else(|e| panic!("{stdout}: {e}"));
+            let home = home_with(&files);
+            for mode in [None, Some("default"), Some("bypassPermissions")] {
+                let payload = match mode {
+                    Some(mode) => claude_payload_in_mode(FISH_BLOCK, mode),
+                    None => claude_payload(FISH_BLOCK),
+                };
+                let output = hook_stdin("claude", &payload, &home);
+                assert!(output.status.success(), "{settings:?}, {mode:?}");
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                let v: serde_json::Value =
+                    serde_json::from_str(stdout.trim()).unwrap_or_else(|e| panic!("{stdout}: {e}"));
 
-            assert!(wrapped(&output), "{settings:?}");
-            assert_eq!(
-                v.pointer("/hookSpecificOutput/permissionDecision")
-                    .and_then(serde_json::Value::as_str),
-                Some("ask"),
-                "a wrap must ask, whatever the host's own rules would say: {settings:?}"
-            );
+                assert_eq!(
+                    wrapped_command(&output).as_deref(),
+                    Some(format!("rtk run --shell fish -c '{FISH_BLOCK}'").as_str()),
+                    "{settings:?}, {mode:?}"
+                );
+                assert_eq!(
+                    v.pointer("/hookSpecificOutput/permissionDecision")
+                        .and_then(serde_json::Value::as_str),
+                    Some("ask"),
+                    "a wrap must ask, whatever the host's own rules would say: {settings:?}, {mode:?}"
+                );
+            }
         }
 
         // An ordinary rewrite is unaffected: an allow rule still auto-allows.
@@ -732,6 +753,33 @@ mode = "swap"
                 .and_then(serde_json::Value::as_str),
             Some("allow")
         );
+    }
+
+    #[test]
+    fn bypass_mode_preserves_an_ordinary_rewrite_without_an_allow_decision() {
+        let home = home_with(&[(
+            ".claude/settings.json",
+            r#"{"permissions":{"allow":["Bash(git status:*)"]}}"#,
+        )]);
+        for mode in ["default", "bypassPermissions"] {
+            let output = hook_stdin("claude", &claude_payload_in_mode("git status", mode), &home);
+            assert!(output.status.success(), "{mode}");
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let v: serde_json::Value =
+                serde_json::from_str(stdout.trim()).unwrap_or_else(|e| panic!("{stdout}: {e}"));
+            assert_eq!(
+                v.pointer("/hookSpecificOutput/updatedInput/command")
+                    .and_then(serde_json::Value::as_str),
+                Some("rtk git status"),
+                "{mode}"
+            );
+            let decision = v.pointer("/hookSpecificOutput/permissionDecision");
+            if mode == "bypassPermissions" {
+                assert!(decision.is_none(), "{stdout}");
+            } else {
+                assert_eq!(decision, Some(&serde_json::json!("allow")), "{stdout}");
+            }
+        }
     }
 
     /// Only a wrap RTK built asks explicitly. An `rtk run --shell fish -c …` the

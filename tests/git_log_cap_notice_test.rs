@@ -77,6 +77,67 @@ fn rtk_log(repo: &Path, home: &Path, args: &[&str]) -> Output {
     cmd.output().expect("run rtk git log")
 }
 
+fn native_log(repo: &Path, home: &Path, args: &[&str]) -> Output {
+    let mut cmd = Command::new("git");
+    cmd.arg("log").args(args).current_dir(repo);
+    isolate(&mut cmd, home);
+    cmd.output().expect("run git log")
+}
+
+#[test]
+fn help_requests_keep_native_output_and_exit_status() {
+    for commits in [0, 15] {
+        let repo = repo_with(commits);
+        for args in [vec!["-hp"], vec!["-p", "-h"], vec!["-p", "--grep", "-h"]] {
+            let native = native_log(&repo.path, &repo.home, &args);
+            let wrapped = rtk_log(&repo.path, &repo.home, &args);
+            assert!(!native.stdout.is_empty() || !native.stderr.is_empty());
+            assert_eq!(wrapped.status.code(), native.status.code(), "{args:?}");
+            assert_eq!(wrapped.stdout, native.stdout, "{args:?} stdout");
+            assert_eq!(wrapped.stderr, native.stderr, "{args:?} stderr");
+        }
+    }
+}
+
+#[test]
+fn help_spelling_in_attached_values_and_pathspecs_still_announces_the_cap() {
+    let repo = repo_with(0);
+    for i in 0..15 {
+        std::fs::write(repo.path.join("-h"), format!("content {i}\n")).expect("write");
+        git_ok(&repo.path, &repo.home, &["add", "--", "-h"]);
+        git_ok(
+            &repo.path,
+            &repo.home,
+            &["commit", "-qm", &format!("match -h {i}")],
+        );
+    }
+
+    for args in [vec!["-p", "--grep=-h"], vec!["-p", "--", "-h"]] {
+        let unbounded = native_log(&repo.path, &repo.home, &args);
+        assert!(unbounded.status.success(), "{args:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&unbounded.stdout)
+                .lines()
+                .filter(|line| line.starts_with("commit "))
+                .count(),
+            15,
+            "{args:?} must select all commits"
+        );
+
+        let mut capped_args = vec!["-10"];
+        capped_args.extend_from_slice(&args);
+        let native = native_log(&repo.path, &repo.home, &capped_args);
+        let wrapped = rtk_log(&repo.path, &repo.home, &args);
+        assert!(native.status.success(), "{capped_args:?}");
+        assert_eq!(wrapped.status.code(), native.status.code(), "{args:?}");
+        assert_eq!(wrapped.stdout, native.stdout, "{args:?} stdout");
+        let mut expected_stderr = native.stderr;
+        expected_stderr
+            .extend_from_slice(b"[rtk] capped at 10 commits; pass -n <count> for more\n");
+        assert_eq!(wrapped.stderr, expected_stderr, "{args:?} stderr");
+    }
+}
+
 struct Repo {
     _dir: tempfile::TempDir,
     path: std::path::PathBuf,
