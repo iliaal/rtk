@@ -1,5 +1,5 @@
-//! `rtk git ls-tree` folds a plain path list (`--name-only`, `--name-status`) into one line per
-//! directory run and hands every other form through byte-identical to git.
+//! `rtk git ls-tree` and `rtk git ls-files` fold a plain path list into one line per
+//! directory run and hand every other form through byte-identical to git.
 
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
@@ -180,6 +180,60 @@ fn other_forms_and_lookups_are_byte_identical_to_git() {
         &["ls-tree", "--name-only", "HEAD", "absent.rs"],
         &["ls-tree", "--name-only", "HEAD", "--", "src/cmds/alpha.rs"],
         &["ls-tree", "-r", "--name-only", "no-such-ref"],
+    ] {
+        let native = native_ls_tree(repo.path(), args);
+        let rtk = rtk_ls_tree(repo.path(), args);
+        assert_eq!(rtk.status.code(), native.status.code(), "{args:?}");
+        assert_eq!(
+            rtk.stdout,
+            native.stdout,
+            "{args:?}:\nrtk:\n{}\ngit:\n{}",
+            String::from_utf8_lossy(&rtk.stdout),
+            String::from_utf8_lossy(&native.stdout)
+        );
+        assert_eq!(
+            rtk.stderr.is_empty(),
+            native.stderr.is_empty(),
+            "{args:?}: stderr reaches the caller"
+        );
+    }
+}
+
+#[test]
+fn ls_files_listing_folds_and_every_path_rebuilds() {
+    let repo = repo_with_awkward_paths();
+    for args in [
+        &["ls-files"][..],
+        &["ls-files", "--cached", "--full-name"],
+        &["-c", "core.quotePath=false", "ls-files"],
+    ] {
+        let native = native_ls_tree(repo.path(), args);
+        let rtk = rtk_ls_tree(repo.path(), args);
+        assert_eq!(rtk.status.code(), Some(0), "{args:?}: {rtk:?}");
+        let native = String::from_utf8(native.stdout).expect("utf-8 listing");
+        let folded = String::from_utf8(rtk.stdout).expect("utf-8 fold");
+        assert!(folded.len() < native.len(), "{args:?}:\n{folded}");
+        assert_eq!(unfold(&folded), native, "{args:?}:\n{folded}");
+        assert!(
+            folded.contains("src/cmds/ alpha.rs beta.rs gamma.rs\n"),
+            "{args:?}:\n{folded}"
+        );
+    }
+}
+
+#[test]
+fn ls_files_record_forms_are_byte_identical_to_git() {
+    let repo = repo_with_awkward_paths();
+    for args in [
+        &["ls-files", "-s"][..],
+        &["ls-files", "--stage"],
+        &["ls-files", "-z"],
+        &["ls-files", "-t"],
+        &["ls-files", "--debug"],
+        &["ls-files", "--format=%(objectname) %(path)"],
+        &["ls-files", "--cach"],
+        &["ls-files", "Cargo.toml"],
+        &["ls-files", "--error-unmatch", "absent.rs"],
     ] {
         let native = native_ls_tree(repo.path(), args);
         let rtk = rtk_ls_tree(repo.path(), args);

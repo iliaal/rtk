@@ -1424,6 +1424,12 @@ enum GitCommands {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
+    /// List index and working-tree files; plain path lists are folded by directory
+    LsFiles {
+        /// Git ls-files arguments (paths, flags)
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// Search tracked files: matches grouped by file (-c, -l, -L, -z, -o, --name-only run raw)
     #[command(disable_help_flag = true)]
     Grep {
@@ -2822,6 +2828,13 @@ fn run_cli() -> Result<i32> {
                 }
                 GitCommands::LsTree { args } => git_cmd::run(
                     git_cmd::GitCommand::LsTree,
+                    &args,
+                    None,
+                    cli.verbose,
+                    &global_args,
+                )?,
+                GitCommands::LsFiles { args } => git_cmd::run(
+                    git_cmd::GitCommand::LsFiles,
                     &args,
                     None,
                     cli.verbose,

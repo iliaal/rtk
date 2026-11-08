@@ -2071,31 +2071,32 @@ fn pipeline_command_is_safe(rtk_cmd: &str, cmd: &str) -> bool {
 
 /// A folded file list (`-l`/`-L`/`--files`) carries its shared prefix in a header line, so a
 /// display consumer that keeps only some lines (`tail`) would return tails with no prefix.
-/// A folded `git ls-tree` path list puts many paths on one line, so `head -5` or `cat` would
-/// no longer see git's lines either.
+/// A folded `git ls-tree` or `git ls-files` path list puts many paths on one line, so `head -5`
+/// or `cat` would no longer see git's lines either.
 fn producer_output_is_line_faithful(rtk_cmd: &str, cmd: &str) -> bool {
     let engine = match rtk_cmd {
         "rtk grep" => Engine::Grep,
         "rtk rg" => Engine::Rg,
-        "rtk git" => return !git_ls_tree_folds(cmd),
+        "rtk git" => return !git_path_list_folds(cmd),
         _ => return true,
     };
     let args: Vec<String> = shell_split(cmd).into_iter().skip(1).collect();
     !is_bare_file_list(engine, &args)
 }
 
-/// True when `cmd` is a `git ls-tree` whose arguments rtk folds, using the classifier's
-/// git global-option pattern.
-fn git_ls_tree_folds(cmd: &str) -> bool {
+/// True when `cmd` is a `git ls-tree` or `git ls-files` whose arguments rtk folds, using the
+/// classifier's git global-option pattern.
+fn git_path_list_folds(cmd: &str) -> bool {
     let Some((_, args)) = cmd.split_once(char::is_whitespace) else {
         return false;
     };
     let normalized = GIT_GLOBAL_OPT.replace(args.trim_start(), "");
     let words = shell_split(&normalized);
-    if words.first().map(String::as_str) != Some("ls-tree") {
-        return false;
+    match words.first().map(String::as_str) {
+        Some("ls-tree") => crate::cmds::git::git_cmd::ls_tree_folds(&words[1..]),
+        Some("ls-files") => crate::cmds::git::git_cmd::ls_files_folds(&words[1..]),
+        _ => false,
     }
-    crate::cmds::git::git_cmd::ls_tree_folds(&words[1..])
 }
 
 pub(crate) enum ExcludePattern {
@@ -3870,7 +3871,7 @@ mod tests {
         // Verify that every GitCommand subcommand has a matching pattern
         for subcmd in [
             "status", "log", "diff", "show", "add", "commit", "push", "pull", "branch", "fetch",
-            "stash", "worktree", "ls-tree", "grep",
+            "stash", "worktree", "ls-tree", "ls-files", "grep",
         ] {
             let cmd = format!("git {subcmd}");
             match classify_command(&cmd) {
@@ -4943,6 +4944,30 @@ mod tests {
                 "git ls-tree -r --name-only HEAD | while read f; do echo \"$f\"; done",
                 None,
             ),
+        ] {
+            assert_eq!(
+                rewrite_command_no_prefixes(cmd, &[]).as_deref(),
+                expected,
+                "{cmd}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_rewrite_git_ls_files_folds_only_where_nothing_reads_its_lines() {
+        for (cmd, expected) in [
+            ("git ls-files", Some("rtk git ls-files")),
+            ("git ls-files -co src", Some("rtk git ls-files -co src")),
+            (
+                "git ls-files -s | head -3",
+                Some("rtk git ls-files -s | head -3"),
+            ),
+            ("git ls-files -z | cat", Some("rtk git ls-files -z | cat")),
+            ("git ls-files | head -5", None),
+            ("git ls-files src | cat", None),
+            ("git -C src ls-files | tail -2", None),
+            ("git ls-files | xargs wc -l", None),
+            ("git ls-files | while read f; do echo \"$f\"; done", None),
         ] {
             assert_eq!(
                 rewrite_command_no_prefixes(cmd, &[]).as_deref(),

@@ -333,6 +333,23 @@ The hook leaves foldable commands unrewritten before consumers such as `head`,
 
 ---
 
+### `rtk git ls-files` -- Paths grouped by directory
+
+```bash
+rtk git ls-files
+```
+
+A plain `git ls-files` listing folds the same way as `rtk git ls-tree --name-only`,
+and you rebuild it the same way. Folding applies with no options or with only
+path-selection options: `-c`, `-d`, `-m`, `-o`, `-i`, `-k`, the exclude family,
+`--full-name`, `--deduplicate`, `--recurse-submodules`, and `--error-unmatch`.
+Record forms (`-s`, `-u`, `-t`, `-v`, `-f`, `--debug`, `--eol`, `--format`), `-z`,
+`--directory`, unknown or abbreviated options, failed commands, and listings that
+would not shrink pass through unchanged. As with `ls-tree`, the hook leaves a
+foldable `git ls-files` unrewritten before `head`, `tail`, and `cat`.
+
+---
+
 ### `rtk git status` -- Compact status
 
 ```bash

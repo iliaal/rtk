@@ -36,6 +36,7 @@ pub enum GitCommand {
     Stash { subcommand: Option<String> },
     Worktree,
     LsTree,
+    LsFiles,
     Grep,
 }
 
@@ -57,6 +58,7 @@ impl GitCommand {
             GitCommand::Stash { .. } => "stash",
             GitCommand::Worktree => "worktree",
             GitCommand::LsTree => "ls-tree",
+            GitCommand::LsFiles => "ls-files",
             GitCommand::Grep => "grep",
         }
     }
@@ -197,6 +199,7 @@ pub fn run(
         }
         GitCommand::Worktree => run_worktree(args, verbose, global_args),
         GitCommand::LsTree => run_ls_tree(args, verbose, global_args),
+        GitCommand::LsFiles => run_ls_files(args, verbose, global_args),
         GitCommand::Grep => run_grep(args, max_lines, verbose, global_args),
     }
 }
@@ -4934,7 +4937,45 @@ fn fold_ls_tree_paths(listing: &str) -> Option<String> {
 /// `args` ask for a plain path list, git succeeded, and folding makes it smaller; `None`
 /// means git's bytes go out unchanged.
 fn render_ls_tree(args: &[String], stdout: &[u8], success: bool) -> Option<String> {
-    if !success || !ls_tree_folds(args) {
+    render_path_list(ls_tree_folds(args), stdout, success)
+}
+
+/// True when `git ls-files` with `args` prints a plain path list: no options, or only the
+/// options that choose which paths are listed (`-c`, `-d`, `-m`, `-o`, `-i`, `-k`, the
+/// exclude family, `--full-name`, `--deduplicate`, `--recurse-submodules`). `-s`, `-u`, `-t`,
+/// `-v`, `-f`, `-z`, `--debug`, `--eol`, `--format`, `--directory`, and any option rtk does not
+/// know, including git's abbreviations, add fields or change the record separator, so they pass
+/// through byte-identical.
+pub(crate) fn ls_files_folds<T: AsRef<str>>(args: &[T]) -> bool {
+    arg_tokenizer::tokenize(args).iter().all(|t| match t.kind {
+        TokenKind::Short => matches!(t.text, "c" | "d" | "m" | "o" | "i" | "k" | "x" | "X"),
+        TokenKind::Long => matches!(
+            t.text,
+            "cached"
+                | "deleted"
+                | "modified"
+                | "others"
+                | "ignored"
+                | "killed"
+                | "exclude"
+                | "exclude-from"
+                | "exclude-per-directory"
+                | "exclude-standard"
+                | "full-name"
+                | "deduplicate"
+                | "recurse-submodules"
+                | "error-unmatch"
+        ),
+        TokenKind::Positional | TokenKind::DashDash => true,
+    })
+}
+
+fn render_ls_files(args: &[String], stdout: &[u8], success: bool) -> Option<String> {
+    render_path_list(ls_files_folds(args), stdout, success)
+}
+
+fn render_path_list(folds: bool, stdout: &[u8], success: bool) -> Option<String> {
+    if !success || !folds {
         return None;
     }
     std::str::from_utf8(stdout)
@@ -4943,42 +4984,74 @@ fn render_ls_tree(args: &[String], stdout: &[u8], success: bool) -> Option<Strin
 }
 
 fn run_ls_tree(args: &[String], verbose: u8, global_args: &[String]) -> Result<i32> {
+    run_path_list(
+        "ls-tree",
+        ls_tree_folds(args),
+        render_ls_tree,
+        args,
+        verbose,
+        global_args,
+    )
+}
+
+fn run_ls_files(args: &[String], verbose: u8, global_args: &[String]) -> Result<i32> {
+    run_path_list(
+        "ls-files",
+        ls_files_folds(args),
+        render_ls_files,
+        args,
+        verbose,
+        global_args,
+    )
+}
+
+/// Runs `git <subcmd>`, folding its path list by directory when `folds` and `render` allow,
+/// and handing git's bytes through unchanged otherwise.
+fn run_path_list(
+    subcmd: &str,
+    folds: bool,
+    render: fn(&[String], &[u8], bool) -> Option<String>,
+    args: &[String],
+    verbose: u8,
+    global_args: &[String],
+) -> Result<i32> {
     use std::io::Write;
 
     let timer = tracking::TimedExecution::start();
-    let tracked = with_args("git ls-tree", &display_args(args));
+    let label = format!("git {subcmd}");
+    let tracked = with_args(&label, &display_args(args));
     let passthrough = tracking::passthrough_label(&tracked);
 
-    if !ls_tree_folds(args) {
+    if !folds {
         if verbose > 0 {
-            eprintln!("git ls-tree passthrough: {:?}", args);
+            eprintln!("{label} passthrough: {:?}", args);
         }
         let status = git_cmd(global_args)?
-            .arg("ls-tree")
+            .arg(subcmd)
             .args(args)
             .status()
-            .context("Failed to run git ls-tree")?;
+            .with_context(|| format!("Failed to run {label}"))?;
         timer.track_passthrough(&tracked, &passthrough);
-        return Ok(exit_code_from_status(&status, "git ls-tree"));
+        return Ok(exit_code_from_status(&status, &label));
     }
 
     if verbose > 0 {
-        eprintln!("git ls-tree (paths folded by directory)");
+        eprintln!("{label} (paths folded by directory)");
     }
     let mut cmd = git_cmd(global_args)?;
-    cmd.arg("ls-tree").args(args);
-    let result =
-        crate::core::stream::exec_capture_bytes(&mut cmd).context("Failed to run git ls-tree")?;
+    cmd.arg(subcmd).args(args);
+    let result = crate::core::stream::exec_capture_bytes(&mut cmd)
+        .with_context(|| format!("Failed to run {label}"))?;
     std::io::stderr()
         .write_all(&result.stderr)
-        .context("Failed to write git ls-tree stderr")?;
+        .with_context(|| format!("Failed to write {label} stderr"))?;
 
-    match render_ls_tree(args, &result.stdout, result.success()) {
+    match render(args, &result.stdout, result.success()) {
         Some(folded) => {
             std::io::stdout()
                 .lock()
                 .write_all(folded.as_bytes())
-                .context("Failed to write git ls-tree output")?;
+                .with_context(|| format!("Failed to write {label} output"))?;
             let raw = String::from_utf8_lossy(&result.stdout);
             timer.track(&tracked, &format!("rtk {tracked}"), &raw, &folded);
             Ok(result.exit_code)
@@ -5211,6 +5284,7 @@ mod tests {
             (GitCommand::Fetch, "fetch"),
             (GitCommand::Worktree, "worktree"),
             (GitCommand::LsTree, "ls-tree"),
+            (GitCommand::LsFiles, "ls-files"),
             (GitCommand::Stash { subcommand: None }, "stash"),
         ] {
             assert_eq!(cmd.git_name(), name, "{cmd:?}");
@@ -9841,6 +9915,35 @@ To https://github.com/foo/bar.git
         );
     }
 
+    const LS_FILES_LISTING: &str = include_str!("../../../tests/fixtures/git/ls_files_raw.txt");
+
+    #[test]
+    fn ls_files_fold_rebuilds_a_real_listing_line_for_line() {
+        let folded = render_ls_files(&[], LS_FILES_LISTING.as_bytes(), true).expect("folds");
+        assert_eq!(unfold_ls_tree(&folded), LS_FILES_LISTING);
+        assert!(folded.contains("src/cmds/git/ "), "{folded}");
+    }
+
+    #[test]
+    fn ls_files_fold_savings_match_the_declared_figure() {
+        let folded = render_ls_files(&[], LS_FILES_LISTING.as_bytes(), true).expect("folds");
+        let savings = 100.0 - folded.len() as f64 / LS_FILES_LISTING.len() as f64 * 100.0;
+        assert!(
+            savings >= 20.0,
+            "ls-files fold: expected >=20%, got {savings:.1}%"
+        );
+        let declared = crate::discover::rules::RULES
+            .iter()
+            .find(|r| r.rtk_cmd == "rtk git")
+            .and_then(|r| r.subcmd_savings.iter().find(|(sub, _)| *sub == "ls-files"))
+            .map(|(_, pct)| *pct)
+            .expect("ls-files declares its savings");
+        assert!(
+            (savings - declared).abs() < 1.0,
+            "subcmd_savings says {declared}%, the captured listing measures {savings:.1}%"
+        );
+    }
+
     #[test]
     fn test_diff_grammar_matches_its_table() {
         assert_rev_walk_table(
@@ -10033,6 +10136,53 @@ To https://github.com/foo/bar.git
                 ),
             ],
         );
+    }
+
+    #[test]
+    fn ls_files_renders_git_bytes_unless_a_plain_path_list_shrinks() {
+        let listing = b"src/a.rs\nsrc/b.rs\nsrc/c.rs\n";
+        assert!(render_ls_files(&[], listing, true).is_some());
+        assert_eq!(render_ls_files(&[], listing, false), None);
+        assert_eq!(render_ls_files(&[], b"src/main.rs\n", true), None);
+        let stage = ls_tree_args(&["-s"]);
+        assert_eq!(render_ls_files(&stage, listing, true), None);
+    }
+
+    #[test]
+    fn ls_files_folds_only_plain_path_list_forms() {
+        for folds in [
+            &[][..],
+            &["src"],
+            &["-c", "-o", "--exclude-standard"],
+            &["-cmo"],
+            &["--others", "--exclude=*.o", "-x", "*.tmp", "--", "src"],
+            &["--full-name", "--deduplicate", "--recurse-submodules"],
+            &["-m", "--error-unmatch", "src/lib.rs"],
+            &["--", "-z"],
+        ] {
+            assert!(ls_files_folds(folds), "{folds:?} should fold");
+        }
+        for verbatim in [
+            &["-s"][..],
+            &["--stage"],
+            &["-u"],
+            &["-t"],
+            &["-v"],
+            &["-f"],
+            &["-z"],
+            &["-oz"],
+            &["--debug"],
+            &["--eol"],
+            &["--format=%(path)"],
+            &["--format", "%(path)"],
+            &["--directory", "-o"],
+            &["--abbrev"],
+            &["--resolve-undo"],
+            &["--cach"],
+            &["-h"],
+        ] {
+            assert!(!ls_files_folds(verbatim), "{verbatim:?} must pass through");
+        }
     }
 
     #[test]
