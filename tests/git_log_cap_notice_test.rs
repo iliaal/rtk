@@ -1412,8 +1412,12 @@ fn merges_rtk_drops_are_not_counted_as_a_cut() {
         assert_eq!(filtered_entries(&stdout), 10, "{shape:?}: {stdout:?}");
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(
-            !stderr.contains("[rtk]"),
+            !stderr.contains("[rtk] capped"),
             "{shape:?}: ten commits shown of ten selected: {stderr:?}"
+        );
+        assert!(
+            stderr.contains("[rtk] merge commits hidden"),
+            "{shape:?}: nine merges left out: {stderr:?}"
         );
 
         let out = rtk_log(&wide.path, &wide.home, shape);
@@ -1752,13 +1756,13 @@ fn a_stored_multi_line_cut_asks_git_whether_the_history_goes_on() {
         );
         assert_eq!(walks, owed, "{mode}: the history was walked {walks} times");
     };
-    check("recall", &[], "[+", "[rtk] capped at 50 commits", 2);
+    check("recall", &[], "[+", "[rtk] capped at 50 commits", 3);
     check(
         "recall off",
         &[("RTK_RECALL", "0")],
         "",
         "[rtk] capped at 50 lines",
-        1,
+        2,
     );
 
     // macOS reads the configuration from `Library` whatever `XDG_CONFIG_HOME` says, so tee
@@ -1784,7 +1788,7 @@ fn a_stored_multi_line_cut_asks_git_whether_the_history_goes_on() {
         ],
         "[see remaining: tail -n +",
         "[rtk] capped at 50 commits",
-        2,
+        3,
     );
 }
 
@@ -1814,8 +1818,8 @@ fn a_oneline_run_a_flag_adds_lines_to_keeps_out_the_commit_past_the_cap() {
     );
     let plain = format!("exec {} \"$@\"", real.display());
     for (flags, git, owed_walks) in [
-        (&["--notes"][..], plain.as_str(), 2),
-        (&[][..], adds_lines.as_str(), 3),
+        (&["--notes"][..], plain.as_str(), 3),
+        (&[][..], adds_lines.as_str(), 4),
     ] {
         for (skip, owed) in [("--skip=9", true), ("--skip=10", false)] {
             let mut args = vec!["--oneline", skip];
@@ -1879,7 +1883,7 @@ fn a_oneline_walk_answers_the_cap_from_its_own_run() {
                 owed,
                 "{args:?}: {stderr:?}"
             );
-            assert_eq!(walks, 1, "{args:?}: the history was walked {walks} times");
+            assert_eq!(walks, 2, "{args:?}: the history was walked {walks} times");
         }
     }
     let (out, _) = rtk_log_counting_walks(&repo, &["--oneline"]);
@@ -1906,7 +1910,7 @@ fn a_walk_one_short_of_the_cap_is_settled_without_asking_git_again() {
     assert_eq!(stdout.lines().count(), 49, "{stdout:?}");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.trim().is_empty(), "{stderr:?}");
-    assert_eq!(walks, 1, "the history was walked {walks} times");
+    assert_eq!(walks, 2, "the history was walked {walks} times");
 
     // At the cap the separators cannot say, and git is asked: no notice at fifty, one at fifty-one.
     for (skip, owed) in [("--skip=10", false), ("--skip=9", true)] {
@@ -1934,7 +1938,7 @@ fn a_built_in_format_that_closes_each_commit_is_settled_like_tformat() {
         assert_eq!(stdout.lines().count(), 49, "{shape}: {stdout:?}");
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(stderr.trim().is_empty(), "{shape}: {stderr:?}");
-        assert_eq!(walks, 1, "{shape}: the history was walked {walks} times");
+        assert_eq!(walks, 2, "{shape}: the history was walked {walks} times");
     }
     // At the cap git is asked, and answers.
     for (skip, owed) in [("--skip=10", false), ("--skip=9", true)] {
@@ -2271,8 +2275,12 @@ fn a_probed_walk_carries_rtks_no_merges_and_the_users_pathspec() {
     assert!(out.status.success(), "rtk git log {redirect} failed");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        !stderr.contains("[rtk]"),
+        !stderr.contains("[rtk] capped"),
         "ten ordinary commits of nineteen, cap of ten: {stderr:?}"
+    );
+    assert!(
+        stderr.contains("[rtk] merge commits hidden"),
+        "nine merges left out: {stderr:?}"
     );
 
     let wide = merge_heavy_repo(10);
@@ -2812,7 +2820,8 @@ fn a_boundary_walk_prints_the_render_not_the_raw_run() {
     assert_eq!(native_commit_count(&short, &["--no-merges"]), 10);
     let out = rtk_log(&short.path, &short.home, &["--boundary"]);
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(!stderr.contains("[rtk]"), "{stderr:?}");
+    assert!(!stderr.contains("[rtk] capped"), "{stderr:?}");
+    assert!(stderr.contains("[rtk] merge commits hidden"), "{stderr:?}");
 }
 
 #[test]

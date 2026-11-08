@@ -1576,6 +1576,11 @@ fn refused_by_git(exit_code: i32) -> bool {
     !(0..REFUSAL_EXIT_CODE).contains(&exit_code)
 }
 
+/// `--no-merges` changes which commits git returns, so nothing in the rendered log can show
+/// that merges were left out; only a notice can.
+const MERGES_HIDDEN_NOTICE: &str =
+    "[rtk] merge commits hidden (rtk added --no-merges); pass -n <count> to include them";
+
 /// The one wording for a cap RTK applied, so both paths say the same thing and name the same
 /// escape. `unit` is what the cap took: commits, or the lines of a user format whose commits
 /// RTK cannot tell apart.
@@ -2404,6 +2409,34 @@ fn filtered_log_cut(
     probed().then_some(LogCut::Commits)
 }
 
+/// True when the first `limit` commits of the walk, merges included, hold a merge: the ones
+/// a plain `git log -<limit>` would have shown and RTK's `--no-merges` kept out. `false` when
+/// git refuses the probe, so RTK says nothing rather than guessing.
+fn limit_window_has_merges(
+    global_args: &[String],
+    args: &[String],
+    tokens: &[Token<'_>],
+    limit: usize,
+) -> bool {
+    let Ok(mut cmd) = git_cmd(global_args) else {
+        return false;
+    };
+    cmd.arg("log")
+        .arg("--pretty=format:%H %P")
+        .arg(format!("--max-count={limit}"))
+        .args(log_probe_args(args, tokens));
+    let Ok(result) = exec_capture_unguarded(&mut cmd) else {
+        return false;
+    };
+    result.success()
+        && strip_ansi(&result.stdout)
+            .split(['\n', '\0'])
+            .any(|record| {
+                let names: Vec<&str> = record.split(' ').collect();
+                names.len() > 2 && names.iter().all(|name| is_commit_name(name))
+            })
+}
+
 /// Whether the history holds commits past the `limit` the filtered path asked git for, which
 /// takes a walk of its own.
 fn filtered_walk_exceeds(
@@ -2647,6 +2680,12 @@ fn run_log(
     };
     if let Some(notice) = notice {
         eprintln!("{notice}");
+    }
+    if !log_wants_merges(&tokens)
+        && !has_limit_flag
+        && limit_window_has_merges(global_args, args, &tokens, limit)
+    {
+        eprintln!("{MERGES_HIDDEN_NOTICE}");
     }
 
     timer.track(&tracked, &format!("rtk {tracked}"), shown_raw, &shown);
