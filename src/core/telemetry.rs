@@ -139,7 +139,7 @@ const PUBLIC_TOOL_NAMES: &str = "
     telemetry telnet terraform terragrunt test tflint tfsec tig tilt time timeout tmux tofu top
     touch tox tr traceroute tree tree-sitter trivy trunk trust ts-node tsc tsx turbo ty type
     uname uniq untrust unzip uptime uv vagrant valgrind vault vercel verify vite vitest vmstat
-    volta watch wc webpack wget which whoami winget wp wrangler wrk xargs xcodebuild xcrun
+    volta watch wc webpack wget which whoami winget wp wrangler wrap wrk xargs xcodebuild xcrun
     xdg-open xmllint xz yadm yamllint yarn yq yum zig zip zsh zstd zypper
 ";
 
@@ -148,7 +148,7 @@ const PUBLIC_WORD_NAMES: &str = "
     checkout cherry-pick ci clean clippy clone cloudformation commit compile create data delete
     deploy describe destroy dev doc dynamodb ec2 edit eks error errors exec failed failures fetch
     files fmt freeze generate get hidden i iam images inspect install issue issues lambda list
-    lock login logs ls-tree merge mod mr mrs network nextest outdated output package patch
+    lock login logs ls-files ls-tree merge mod mr mrs network nextest outdated output package patch
     pipelines plan pm pr preview prod prs publish pull push rds rebase refresh release remote
     render repo require reset restart restore revert rmi rollout rules run-script s3 s3api scale
     search secretsmanager show skipped sns sqs ssm start stash status stop sts switch sync system
