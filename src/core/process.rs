@@ -12,7 +12,7 @@ pub(crate) fn command_for(program: &Path) -> Result<Command> {
     let name = program
         .to_str()
         .with_context(|| format!("{} is not a UTF-8 path", program.display()))?;
-    Ok(crate::core::utils::resolved_command(name))
+    crate::core::utils::resolved_command(name)
 }
 
 pub(crate) fn save_response(
@@ -76,7 +76,10 @@ pub(crate) fn processes_running(program: &Path) -> Vec<u32> {
 #[cfg(all(unix, not(target_os = "linux")))]
 pub(crate) fn processes_running(program: &Path) -> Vec<u32> {
     let program = program.to_string_lossy();
-    let Ok(out) = crate::core::utils::resolved_command("ps")
+    let Ok(mut cmd) = crate::core::utils::resolved_command("ps") else {
+        return Vec::new();
+    };
+    let Ok(out) = cmd
         .args(["-A", "-ww", "-o", "pid=,command="])
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -119,7 +122,10 @@ fn windows_processes(filter: &str) -> Vec<(u32, String, String)> {
         "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_Process -Filter '{}' | ForEach-Object {{ [string]$_.ProcessId + [char]9 + $_.ExecutablePath + [char]9 + $_.CommandLine }}",
         filter.replace('\'', "''")
     );
-    let Ok(out) = crate::core::utils::resolved_command("powershell")
+    let Ok(mut cmd) = crate::core::utils::resolved_command("powershell") else {
+        return Vec::new();
+    };
+    let Ok(out) = cmd
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -166,8 +172,10 @@ pub(crate) fn terminate(pid: u32, force: bool) -> bool {
 
 #[cfg(windows)]
 pub(crate) fn terminate(pid: u32, _force: bool) -> bool {
-    crate::core::utils::resolved_command("taskkill")
-        .args(["/PID", &pid.to_string(), "/T", "/F"])
+    let Ok(mut cmd) = crate::core::utils::resolved_command("taskkill") else {
+        return false;
+    };
+    cmd.args(["/PID", &pid.to_string(), "/T", "/F"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

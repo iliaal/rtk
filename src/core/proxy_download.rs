@@ -209,7 +209,10 @@ fn service_running(bin: &Path, definition: Option<&Path>) -> Option<String> {
 
 #[cfg(windows)]
 fn scheduled_task_runs(bin: &str) -> bool {
-    let Ok(out) = crate::core::utils::resolved_command("schtasks")
+    let Ok(mut cmd) = crate::core::utils::resolved_command("schtasks") else {
+        return false;
+    };
+    let Ok(out) = cmd
         .args(["/Query", "/XML"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())

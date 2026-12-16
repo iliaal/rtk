@@ -470,7 +470,9 @@ fn is_unsupported_parse_flag_stderr(stderr: &str) -> bool {
 }
 
 fn grep_supports_flags(flags: &[&str]) -> bool {
-    let mut cmd = resolved_command(Engine::Grep.bin());
+    let Ok(mut cmd) = resolved_command(Engine::Grep.bin()) else {
+        return false;
+    };
     for f in flags {
         cmd.child_arg(f);
     }

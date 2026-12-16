@@ -370,7 +370,9 @@ fn run_framework_test(invocation: TestInvocation, verbose: u8) -> Result<i32> {
     let tee_label = format!("{}_run", framework);
 
     let mut rendered = render_test_output(&filtered, &raw, &tee_label, result.exit_code);
-    if !invocation.passthrough && ran_nothing(result.exit_code, report.as_deref().unwrap_or(&stdout)) {
+    if !invocation.passthrough
+        && ran_nothing(result.exit_code, report.as_deref().unwrap_or(&stdout))
+    {
         // vitest faithfully reported zero tests and exited non-zero (no test
         // files matched, bad config). The summary is accurate but "PASS (0)"
         // reads green, so say what the exit code means rather than leaving a

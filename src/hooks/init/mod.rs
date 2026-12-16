@@ -2801,7 +2801,7 @@ fn other_rtk(
 }
 
 fn version_line(program: &Path) -> Option<String> {
-    let mut command = crate::core::utils::resolved_command(program.to_str()?);
+    let mut command = crate::core::utils::resolved_command(program.to_str()?).ok()?;
     command.arg("--version");
     crate::core::utils::first_line_within(command, std::time::Duration::from_secs(2))
 }

@@ -415,8 +415,10 @@ fn systemd_user_dir() -> Option<PathBuf> {
 }
 
 fn systemd_user_available() -> bool {
-    crate::core::utils::resolved_command("systemctl")
-        .args(["--user", "show-environment"])
+    let Ok(mut cmd) = crate::core::utils::resolved_command("systemctl") else {
+        return false;
+    };
+    cmd.args(["--user", "show-environment"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -722,7 +724,7 @@ fn register(name: &str, dir: &Path, def: &DependencyDef, node: &Path) -> Result<
 fn load(name: &str, service: &Service) -> Result<()> {
     match service {
         Service::Launchd(plist) => {
-            let loaded = crate::core::utils::resolved_command("launchctl")
+            let loaded = crate::core::utils::resolved_command("launchctl")?
                 .arg("load")
                 .arg("-w")
                 .arg(plist)
@@ -738,7 +740,7 @@ fn load(name: &str, service: &Service) -> Result<()> {
                 vec!["--user", "daemon-reload"],
                 vec!["--user", "enable", "--now", &unit_name(name)],
             ] {
-                let status = crate::core::utils::resolved_command("systemctl")
+                let status = crate::core::utils::resolved_command("systemctl")?
                     .args(&step)
                     .stdin(Stdio::null())
                     .status()
@@ -856,13 +858,15 @@ fn remove_service(name: &str) -> Option<PathBuf> {
     if let Some(plist) = launchd_file(name)
         && plist.is_file()
     {
-        let _ = crate::core::utils::resolved_command("launchctl")
-            .arg("unload")
-            .arg(&plist)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        if let Ok(mut cmd) = crate::core::utils::resolved_command("launchctl") {
+            let _ = cmd
+                .arg("unload")
+                .arg(&plist)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
         // nosemgrep: filesystem-deletion -- the launchd file rtk wrote for this dependency
         let _ = std::fs::remove_file(&plist);
         return Some(plist);
@@ -871,20 +875,24 @@ fn remove_service(name: &str) -> Option<PathBuf> {
     if !unit.is_file() {
         return None;
     }
-    let _ = crate::core::utils::resolved_command("systemctl")
-        .args(["--user", "disable", "--now", &unit_name(name)])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+    if let Ok(mut cmd) = crate::core::utils::resolved_command("systemctl") {
+        let _ = cmd
+            .args(["--user", "disable", "--now", &unit_name(name)])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
     // nosemgrep: filesystem-deletion -- the systemd unit rtk wrote for this dependency
     let _ = std::fs::remove_file(&unit);
-    let _ = crate::core::utils::resolved_command("systemctl")
-        .args(["--user", "daemon-reload"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+    if let Ok(mut cmd) = crate::core::utils::resolved_command("systemctl") {
+        let _ = cmd
+            .args(["--user", "daemon-reload"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
     Some(unit)
 }
 
