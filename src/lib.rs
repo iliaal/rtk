@@ -1991,19 +1991,22 @@ fn run_fallback(parse_error: clap::Error) -> Result<i32> {
         core::toml_filter::find_matching_filter(&lookup_cmd)
     };
 
+    let mut command = core::utils::resolved_command(&args[0]).inspect_err(|_| {
+        core::tracking::record_parse_failure_silent(&tracked_command, &error_message, false);
+    })?;
+    command.child_args(&args[1..]);
+
     if let Some(filter) = toml_match {
         // TOML match: capture stdout for filtering
         let result = if filter.filter_stderr {
             // Merge stderr into stdout so the filter can strip banners emitted by tools like liquibase
-            core::utils::resolved_command(&args[0])?
-                .child_args(&args[1..])
+            command
                 .stdin(std::process::Stdio::inherit())
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::piped()) // captured for merging
                 .output()
         } else {
-            core::utils::resolved_command(&args[0])?
-                .child_args(&args[1..])
+            command
                 .stdin(std::process::Stdio::inherit())
                 .stdout(std::process::Stdio::piped()) // capture
                 .stderr(std::process::Stdio::inherit()) // stderr always direct
@@ -2075,8 +2078,7 @@ fn run_fallback(parse_error: clap::Error) -> Result<i32> {
         }
     } else {
         // No TOML match: original passthrough behaviour (Stdio::inherit, streaming)
-        let status = core::utils::resolved_command(&args[0])?
-            .child_args(&args[1..])
+        let status = command
             .stdin(std::process::Stdio::inherit())
             .stdout(std::process::Stdio::inherit())
             .stderr(std::process::Stdio::inherit())
