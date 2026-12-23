@@ -657,27 +657,39 @@ fn git_show_quiet_loses_to_a_patch_request_from_either_side() {
     }
 }
 
-/// A repo whose `big.txt` is comfortably over the 8 KiB blob-window budget, so
-/// `rtk git show HEAD:big.txt` windows it and any misrouting is visible in the output.
+/// A repo whose `big.lock` is comfortably over the 8 KiB blob-window budget, so
+/// `rtk git show HEAD:big.lock` windows it and any misrouting is visible in the output.
 fn repo_with_a_large_blob() -> tempfile::TempDir {
     let dir = init_git_repo();
     let body: String = (0..600).map(|i| format!("line {i} a:b url:1\n")).collect();
-    std::fs::write(dir.path().join("big.txt"), &body).expect("write big.txt");
+    std::fs::write(dir.path().join("big.lock"), &body).expect("write big.lock");
+    std::fs::write(dir.path().join("big.rs"), &body).expect("write big.rs");
     git_in_dir(dir.path(), &["add", "-A"]);
     git_in_dir(dir.path(), &["commit", "-qm", "big blob"]);
     dir
 }
 
-const BLOB_HINT: &str = "[see remaining: rtk proxy git show HEAD:big.txt | tail -n +";
+const BLOB_HINT: &str = "[see remaining: rtk proxy git show HEAD:big.lock | tail -n +";
+
+#[test]
+fn git_show_of_a_source_file_prints_it_whole() {
+    let dir = repo_with_a_large_blob();
+
+    let (stdout, stderr, code) = rtk_output_in_dir(dir.path(), &["git", "show", "HEAD:big.rs"]);
+
+    assert_eq!(code, Some(0), "rtk stderr: {stderr}");
+    let whole = std::fs::read_to_string(dir.path().join("big.rs")).expect("read big.rs");
+    assert_eq!(stdout, whole);
+}
 
 #[test]
 fn git_show_cluster_flag_value_is_not_mistaken_for_the_blob_object() {
-    // `-wG a:b HEAD:big.txt`: `a:b` is `-G`'s value, not a second object. Counting it as a
+    // `-wG a:b HEAD:big.lock`: `a:b` is `-G`'s value, not a second object. Counting it as a
     // positional makes `can_window` false and dumps the whole file instead of windowing it.
     let dir = repo_with_a_large_blob();
 
     let (stdout, stderr, code) =
-        rtk_output_in_dir(dir.path(), &["git", "show", "-wG", "a:b", "HEAD:big.txt"]);
+        rtk_output_in_dir(dir.path(), &["git", "show", "-wG", "a:b", "HEAD:big.lock"]);
 
     assert_eq!(code, Some(0), "rtk stderr: {stderr}");
     assert!(
@@ -694,7 +706,7 @@ fn git_show_rename_limit_clusters_under_diffs_grammar_not_logs() {
     let dir = repo_with_a_large_blob();
 
     let (stdout, stderr, code) =
-        rtk_output_in_dir(dir.path(), &["git", "show", "-wl", "100", "HEAD:big.txt"]);
+        rtk_output_in_dir(dir.path(), &["git", "show", "-wl", "100", "HEAD:big.lock"]);
 
     assert_eq!(code, Some(0), "rtk stderr: {stderr}");
     assert!(
@@ -710,7 +722,7 @@ fn git_show_blob_spec_after_double_dash_is_a_pathspec_not_an_object() {
     let dir = repo_with_a_large_blob();
 
     let (stdout, stderr, code) =
-        rtk_output_in_dir(dir.path(), &["git", "show", "HEAD", "--", "HEAD:big.txt"]);
+        rtk_output_in_dir(dir.path(), &["git", "show", "HEAD", "--", "HEAD:big.lock"]);
 
     assert_eq!(code, Some(0), "rtk stderr: {stderr}");
     assert!(
