@@ -12,7 +12,7 @@
 //! and checks rtk's CLASSIFICATION (did it window? pass through? render a commit-diff?)
 //! against ground truth from `git cat-file -t`. It asserts:
 //! - 0 misroutes: rtk never windows anything git does not call a `blob`;
-//! - 0 silent losses: a large, byte-recoverable UTF-8 blob is ALWAYS windowed — INCLUDING
+//! - 0 silent losses: a large, byte-recoverable UTF-8 lock file is ALWAYS windowed — INCLUDING
 //!   when a colon-carrying short-flag CLUSTER (`-wG x:y`, `-pS url:1`, …) precedes it, the
 //!   exact cross the old fuzzer never generated so the blocker hid for three rounds;
 //! - byte fidelity: a blob rtk declines to window (Latin-1 / UTF-16 / small text, a
@@ -123,14 +123,14 @@ fn setup_repo() -> Repo {
 
     git_ok(&path, &home, &["init", "-q"]);
 
-    // A large, valid-UTF-8 text blob (~90 KB): the one thing that MUST be windowed.
+    // A large, valid-UTF-8 lock file (~90 KB): the one thing that MUST be windowed.
     let mut large = String::new();
     for i in 0..2000 {
         large.push_str(&format!(
             "line {i:04} — lorem ipsum dolor sit amet with enough width to pass the budget\n"
         ));
     }
-    std::fs::write(path.join("large.txt"), &large).expect("write large.txt");
+    std::fs::write(path.join("large.lock"), &large).expect("write large.lock");
 
     // A small UTF-8 blob: below the byte budget, always passed through.
     std::fs::write(path.join("small.txt"), "alpha\nbeta\ngamma\n").expect("write small.txt");
@@ -227,7 +227,7 @@ enum Kind {
 
 fn kind_object(kind: Kind) -> &'static str {
     match kind {
-        Kind::LargeUtf8 => "HEAD:large.txt",
+        Kind::LargeUtf8 => "HEAD:large.lock",
         Kind::Small => "HEAD:small.txt",
         Kind::Latin1 => "HEAD:latin1.pck",
         Kind::Utf16 => "HEAD:utf16.txt",
@@ -235,7 +235,7 @@ fn kind_object(kind: Kind) -> &'static str {
         Kind::CommitMisroute => "HEAD",
         Kind::Bogus => "HEAD:does-not-exist.txt",
         Kind::ClusterLargeUtf8 | Kind::TextconvLargeUtf8 | Kind::PathspecLargeUtf8 => {
-            "HEAD:large.txt"
+            "HEAD:large.lock"
         }
         Kind::ClusterLatin1 => "HEAD:latin1.pck",
     }
@@ -329,7 +329,7 @@ fn build_invocation(rng: &mut Rng, kind: Kind) -> Vec<String> {
     args.push(kind_object(kind).to_string());
     if let Kind::PathspecLargeUtf8 = kind {
         args.push("--".to_string());
-        args.push("large.txt".to_string());
+        args.push("large.lock".to_string());
     }
     args
 }
@@ -375,7 +375,7 @@ fn git_show_blob_classification_differential() {
     }
 
     // Sanity-check the fixtures against ground truth before fuzzing.
-    assert_eq!(truths["HEAD:large.txt"].as_deref(), Some("blob"));
+    assert_eq!(truths["HEAD:large.lock"].as_deref(), Some("blob"));
     assert_eq!(truths["HEAD:dir"].as_deref(), Some("tree"));
     assert_eq!(truths["HEAD"].as_deref(), Some("commit"));
     assert_eq!(truths["HEAD:does-not-exist.txt"], None);
@@ -564,7 +564,7 @@ fn windowed_blob_hint_command_returns_the_rest() {
     let repo = setup_repo();
     let (path, home) = (repo.path.as_path(), repo.home.as_path());
 
-    let out = rtk_show(path, home, &["HEAD:large.txt"]);
+    let out = rtk_show(path, home, &["HEAD:large.lock"]);
     assert!(out.status.success());
     let shown = String::from_utf8(out.stdout).expect("windowed head is UTF-8");
     let hint = shown
@@ -593,7 +593,7 @@ fn windowed_blob_hint_command_returns_the_rest() {
         .skip(n - 1)
         .map(|l| format!("{l}\n"))
         .collect();
-    let full = String::from_utf8(git(path, home, &["show", "HEAD:large.txt"]).stdout)
+    let full = String::from_utf8(git(path, home, &["show", "HEAD:large.lock"]).stdout)
         .expect("blob is UTF-8");
 
     assert!(
@@ -615,7 +615,7 @@ fn windowed_blob_recovery_is_byte_exact() {
     let repo = setup_repo();
     let (path, home) = (repo.path.as_path(), repo.home.as_path());
 
-    let out = rtk_show(path, home, &["HEAD:large.txt"]);
+    let out = rtk_show(path, home, &["HEAD:large.lock"]);
     assert!(out.status.success());
     let shown = String::from_utf8(out.stdout).expect("windowed head is UTF-8");
     assert!(
@@ -638,7 +638,7 @@ fn windowed_blob_recovery_is_byte_exact() {
             .expect("N parses")
     };
 
-    let full = git(path, home, &["show", "HEAD:large.txt"]).stdout;
+    let full = git(path, home, &["show", "HEAD:large.lock"]).stdout;
     let full = String::from_utf8(full).expect("blob is UTF-8");
     // Recovery: the shown head must be a byte-exact prefix, and lines from N onward are
     // exactly the remainder.
@@ -654,7 +654,7 @@ fn windowed_blob_recovery_is_byte_exact() {
     );
 }
 
-/// The BLOCKER, end-to-end: `-wG x:y HEAD:large.txt` (a colon-cluster whose value the
+/// The BLOCKER, end-to-end: `-wG x:y HEAD:large.lock` (a colon-cluster whose value the
 /// walker skips) must window the real blob, and its hint — which names only the blob
 /// arg, not the cluster flags — must still reconstruct the blob byte-for-byte.
 #[test]
@@ -662,17 +662,17 @@ fn cluster_flag_before_blob_windows_and_recovers_byte_exact() {
     let repo = setup_repo();
     let (path, home) = (repo.path.as_path(), repo.home.as_path());
 
-    let out = rtk_show(path, home, &["-wG", "x:y", "HEAD:large.txt"]);
+    let out = rtk_show(path, home, &["-wG", "x:y", "HEAD:large.lock"]);
     assert!(out.status.success());
     let shown = String::from_utf8(out.stdout).expect("windowed head is UTF-8");
     assert!(
         shown.contains("[see remaining: rtk proxy git "),
         "cluster + blob must still window (blocker regression)"
     );
-    // The hint points at the blob arg alone — verify it names `HEAD:large.txt`, not the
+    // The hint points at the blob arg alone — verify it names `HEAD:large.lock`, not the
     // `x:y` pickaxe value that the old walker mistook for the object.
     assert!(
-        shown.contains("show HEAD:large.txt | tail"),
+        shown.contains("show HEAD:large.lock | tail"),
         "hint must target the real blob arg, not the flag value"
     );
 
@@ -687,8 +687,8 @@ fn cluster_flag_before_blob_windows_and_recovers_byte_exact() {
             .expect("N parses")
     };
     // git dumps ONLY the blob for this invocation (the colon token is `-G`'s value), so
-    // the recovery target is a plain `git show HEAD:large.txt`.
-    let full = String::from_utf8(git(path, home, &["show", "HEAD:large.txt"]).stdout)
+    // the recovery target is a plain `git show HEAD:large.lock`.
+    let full = String::from_utf8(git(path, home, &["show", "HEAD:large.lock"]).stdout)
         .expect("blob is UTF-8");
     assert!(
         full.starts_with(head),

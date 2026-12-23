@@ -640,8 +640,10 @@ fn run_show(
         // below caps at `max_lines`. `--max-lines` does not apply here — blob output
         // is bounded by bytes, not lines.
         //
-        // Window ONLY when git emits exactly this one blob and nothing that makes the
-        // `git show <rev>:<path> | tail` recovery hint diverge from git's bytes:
+        // Window ONLY a lock file (`names_lock_file`; a source file is read by line number,
+        // so a cut one costs a second read), and only when git emits exactly this one blob
+        // and nothing that makes the `git show <rev>:<path> | tail` recovery hint diverge
+        // from git's bytes:
         //   * a single positional that is the sole blob object — git concatenates
         //     multiple objects with no separator, so cutting the first would silently
         //     drop the rest, and that concatenation is not the single `rev:path` the
@@ -655,6 +657,7 @@ fn run_show(
         // single-object print stays byte-identical to git there too.
         let can_window = positionals.len() == 1
             && blob_objects.len() == 1
+            && names_lock_file(blob_objects[0])
             && !has_content_transform_flag(&tokens)
             && !has_trailing_pathspec(args);
         if can_window {
@@ -979,6 +982,22 @@ fn probe_is_blob(global_args: &[String], arg: &str) -> bool {
         Ok(result) if result.success() => result.stdout.trim() == "blob",
         _ => false,
     }
+}
+
+/// Whether the path in `<rev>:<path>` is a lock file: generated, large and rarely read
+/// whole. A bare blob id has no path and is not one.
+fn names_lock_file(blob_arg: &str) -> bool {
+    let name = blob_arg.rsplit(['/', ':']).next().unwrap_or(blob_arg);
+    name.ends_with(".lock")
+        || name.ends_with(".lockfile")
+        || matches!(
+            name,
+            "package-lock.json"
+                | "npm-shrinkwrap.json"
+                | "packages.lock.json"
+                | "pnpm-lock.yaml"
+                | "go.sum"
+        )
 }
 
 /// Byte budget for a blob preview before truncation kicks in (~2k tokens).
@@ -6235,6 +6254,26 @@ mod tests {
             "expected ≥20% token savings, got {:.1}%",
             savings
         );
+    }
+
+    #[test]
+    fn test_only_lock_files_are_cut() {
+        for lock in [
+            "HEAD:Cargo.lock",
+            ":0:web/package-lock.json",
+            "v1:pnpm-lock.yaml",
+            "HEAD~1:go.sum",
+        ] {
+            assert!(names_lock_file(lock), "{lock}");
+        }
+        for other in [
+            "HEAD:src/main.rs",
+            "HEAD:src/lock.rs",
+            "HEAD:a.lock/x",
+            "0123abcd",
+        ] {
+            assert!(!names_lock_file(other), "{other}");
+        }
     }
 
     #[test]
