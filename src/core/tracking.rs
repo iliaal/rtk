@@ -1278,7 +1278,11 @@ impl Tracker {
         if should_reclaim(free, total) {
             // Cannot run inside a transaction, and needs scratch space roughly the size
             // of the live data. Both are why this stays best-effort.
-            let _ = self.conn.execute_batch("VACUUM;");
+            // The rewrite goes through the `-wal`, which the last close keeps: left there,
+            // the next process reads all of it before it can do anything.
+            let _ = self
+                .conn
+                .execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
         }
     }
 
@@ -5282,6 +5286,27 @@ mod tests {
                     7
                 );
             });
+        });
+    }
+
+    #[test]
+    fn test_reclaim_leaves_no_log_behind() {
+        let tmp = test_isolation::tempdir();
+        let db_path = tmp.path().join("history.db");
+        user_env::with_path("RTK_DB_PATH", Some(&db_path), || {
+            let t = Tracker::new().expect("tracker");
+            t.conn
+                .execute_batch(
+                    "CREATE TABLE bulk (x BLOB);
+                     INSERT INTO bulk VALUES (zeroblob(25000000));
+                     DELETE FROM bulk;",
+                )
+                .expect("free pages");
+
+            t.reclaim_if_fragmented();
+
+            let wal = tmp.path().join("history.db-wal");
+            assert_eq!(std::fs::metadata(wal).map_or(0, |log| log.len()), 0);
         });
     }
 
