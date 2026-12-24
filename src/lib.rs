@@ -103,9 +103,10 @@ struct Cli {
     skip_env: bool,
 }
 
-/// Arguments for `rtk gain`. Its own boxed struct: the variant was the
-/// fattest arm in the Commands parse function, and debug builds pay the
-/// sum of all arms' locals on the stack (see .cargo/config.toml).
+// Arguments for `rtk gain`. Its own boxed struct: the variant was the
+// fattest arm in the Commands parse function, and debug builds pay the
+// sum of all arms' locals on the stack (see .cargo/config.toml).
+// Not a doc comment: with `defer`, clap would print it as the help of `gain`.
 #[derive(clap::Args, Debug)]
 struct GainArgs {
     /// Filter statistics to current project (current working directory) // added
@@ -178,7 +179,10 @@ struct GainArgs {
     shadow: bool,
 }
 
+// `defer`: clap builds a subcommand's arguments only once that subcommand is the
+// one that runs (or a help text needs them), not all of them in every process.
 #[derive(Debug, Subcommand)]
+#[command(defer = true)]
 enum Commands {
     /// List directory contents with token-optimized output (proxy to native ls)
     Ls {
@@ -1848,17 +1852,22 @@ fn configured_awareness_level() -> core::config::AwarenessLevel {
 ///
 /// `has_subcommands` stands in for `external_subcommand`, which clap only infers inside
 /// `Command::build`; `cheap_wrapper_test_matches_clap_built_tree` pins that equivalence.
+/// It needs the arguments, which [`Commands`] defers, so it only holds on a built tree:
+/// [`rtk_command`] goes by [`NATIVE_HELP_COMMANDS`] instead.
+#[cfg(test)]
 fn forwards_to_native_tool(cmd: &clap::Command) -> bool {
     cmd.get_positionals().any(|a| a.is_trailing_var_arg_set()) || cmd.has_subcommands()
 }
+
+/// Subcommands outside `RTK_META_COMMANDS` that wrap no native tool, so their `--help` is
+/// RTK's own. Every other subcommand is a wrapper.
+/// `native_help_commands_are_the_ones_that_wrap_nothing` keeps the list exact.
+const NATIVE_HELP_COMMANDS: &[&str] = &["read", "env", "diff", "log"];
 
 /// Gives a wrapper subcommand's `-h`, `--help`, `-V`, `--version` and `help` back to the
 /// tool it wraps: `grep -h` is `--no-filename`, `git help log` is a real subcommand
 /// (#4198). All three settings are global in clap, so one call covers the subtree.
 fn release_meta_flags(cmd: clap::Command) -> clap::Command {
-    if !forwards_to_native_tool(&cmd) {
-        return cmd;
-    }
     cmd.disable_help_flag(true)
         .disable_version_flag(true)
         .disable_help_subcommand(true)
@@ -1868,7 +1877,9 @@ fn release_meta_flags(cmd: clap::Command) -> clap::Command {
 /// meta-commands and the root keep theirs.
 fn rtk_command() -> clap::Command {
     <Cli as clap::CommandFactory>::command().mut_subcommands(|sub| {
-        if core::constants::RTK_META_COMMANDS.contains(&sub.get_name()) {
+        if core::constants::RTK_META_COMMANDS.contains(&sub.get_name())
+            || NATIVE_HELP_COMMANDS.contains(&sub.get_name())
+        {
             sub
         } else {
             release_meta_flags(sub)
@@ -4975,6 +4986,43 @@ mod tests {
         }
     }
 
+    /// `rtk_command` decides by name, before the arguments exist: a new command that wraps
+    /// nothing belongs in the list, or it loses its own `--help`.
+    #[test]
+    fn native_help_commands_are_the_ones_that_wrap_nothing() {
+        let mut built = <Cli as clap::CommandFactory>::command();
+        built.build();
+        let wrap_nothing: Vec<&str> = built
+            .get_subcommands()
+            .filter(|sub| {
+                sub.get_name() != "help"
+                    && !core::constants::RTK_META_COMMANDS.contains(&sub.get_name())
+                    && !forwards_to_native_tool(sub)
+            })
+            .map(clap::Command::get_name)
+            .collect();
+        assert_eq!(wrap_nothing, NATIVE_HELP_COMMANDS);
+    }
+
+    /// Deferred arguments are added after the description, so a doc comment on an `Args`
+    /// struct would replace the one of its command.
+    #[test]
+    fn deferred_arguments_keep_the_description_of_their_command() {
+        let about = |cmd: &clap::Command| -> Vec<(String, String)> {
+            cmd.get_subcommands()
+                .filter(|sub| sub.get_name() != "help")
+                .map(|sub| {
+                    let text = sub.get_about().map(ToString::to_string);
+                    (sub.get_name().to_string(), text.unwrap_or_default())
+                })
+                .collect()
+        };
+        let mut cmd = rtk_command();
+        let before = about(&cmd);
+        cmd.build();
+        assert_eq!(before, about(&cmd));
+    }
+
     #[test]
     fn every_wrapper_subcommand_releases_its_meta_flags() {
         fn walk(cmd: &clap::Command, path: &str, misses: &mut Vec<String>) {
@@ -5276,7 +5324,8 @@ mod tests {
     /// that name, `diff` and `env` print GNU's usage.
     #[test]
     fn rtk_commands_that_wrap_nothing_keep_their_help() {
-        let root = rtk_command();
+        let mut root = rtk_command();
+        root.build();
         for name in ["read", "diff", "log", "env", "json", "deps", "smart"] {
             let sub = root
                 .get_subcommands()
