@@ -39,6 +39,8 @@ For each command RTK runs, the database records:
 | `savings_pct` | `saved / input × 100`, a bash output byte ratio |
 | `exec_time_ms` | Execution time in milliseconds |
 
+Command texts longer than 1 KiB (a script in a heredoc) are stored cut, ending in `…`.
+
 The same database also holds filter parse failures and hook rewrite decisions, which feed `rtk gain` and `rtk session`.
 
 Commands RTK passes through without filtering are tracked at 0% reduction. They still count toward

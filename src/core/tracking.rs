@@ -39,6 +39,7 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, params};
 use serde::Serialize;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -748,6 +749,20 @@ fn migrate_recall_accounting(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// The longest command text a row keeps, in bytes. The reports read a command's first
+/// words, but a command can carry a whole script in a heredoc, and each run of it
+/// would be stored twice for the full retention window.
+const MAX_STORED_COMMAND_BYTES: usize = 1024;
+
+/// `cmd` as a row keeps it: cut at [`MAX_STORED_COMMAND_BYTES`], with `…` for the rest.
+fn stored_command(cmd: &str) -> Cow<'_, str> {
+    if cmd.len() <= MAX_STORED_COMMAND_BYTES {
+        return Cow::Borrowed(cmd);
+    }
+    let end = cmd.floor_char_boundary(MAX_STORED_COMMAND_BYTES);
+    Cow::Owned(format!("{}…", &cmd[..end]))
+}
+
 /// Pure core of `Tracker::maybe_cleanup_hook_decisions`'s sampling decision.
 ///
 /// Hashes `key` (the call's `tool_use_id`, always distinct per hook invocation)
@@ -1056,8 +1071,8 @@ impl Tracker {
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 Utc::now().to_rfc3339(),
-                original_cmd,
-                rtk_cmd,
+                stored_command(original_cmd),
+                stored_command(rtk_cmd),
                 project_path, // added
                 input_tokens as i64,
                 output_tokens as i64,
@@ -1462,9 +1477,9 @@ impl Tracker {
                 session_id,
                 tool_use_id,
                 project_path,
-                raw_cmd,
+                stored_command(raw_cmd),
                 decision.as_str(),
-                rewritten_cmd,
+                rewritten_cmd.map(stored_command),
                 rtk_version,
             ],
         )
@@ -4179,6 +4194,48 @@ mod tests {
 
         // This validates that passthrough (0 input, 0 output) doesn't dilute stats
         // because the savings calculation is correct for both cases
+    }
+
+    /// #3393: a script in a heredoc is one command, stored twice per row for the whole
+    /// retention window.
+    #[test]
+    fn a_long_command_is_stored_cut() {
+        let tracker = Tracker::new_in_memory().expect("tracker");
+        let script = format!("python3 - <<'EOF'\n{}EOF", "print('é')\n".repeat(5_000));
+        let rtk_cmd = format!("rtk proxy {script}");
+        tracker.record(&script, &rtk_cmd, 0, 0, 1).expect("record");
+        tracker
+            .record_hook_decision("s", "t", "", &script, HookOutcome::Ask, Some(&rtk_cmd), "0")
+            .expect("record hook decision");
+        let row = |sql: &str| -> (String, String) {
+            tracker
+                .conn
+                .query_row(sql, [], |row| Ok((row.get(0)?, row.get(1)?)))
+                .expect("row")
+        };
+        for (original, rewritten) in [
+            row("SELECT original_cmd, rtk_cmd FROM commands"),
+            row("SELECT raw_cmd, rewritten_cmd FROM hook_decisions"),
+        ] {
+            for (stored, full) in [(original, &script), (rewritten, &rtk_cmd)] {
+                let kept = stored.strip_suffix('…').expect("marked as cut");
+                assert!(full.starts_with(kept), "{stored}");
+                assert!(kept.len() <= MAX_STORED_COMMAND_BYTES);
+                assert!(kept.len() > MAX_STORED_COMMAND_BYTES - 4);
+            }
+        }
+        assert_eq!(
+            tracker.top_passthrough(5).expect("top"),
+            vec![("python3".to_string(), 1)],
+            "the reports still name the program"
+        );
+    }
+
+    #[test]
+    fn a_command_at_the_limit_is_stored_whole() {
+        let at_limit = "x".repeat(MAX_STORED_COMMAND_BYTES);
+        assert_eq!(stored_command(&at_limit), at_limit);
+        assert!(stored_command(&format!("{at_limit}y")).ends_with('…'));
     }
 
     // record() must reflect a REGRESSION (output larger than the wrapped command's)
